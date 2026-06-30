@@ -1,7 +1,11 @@
 import axios from 'axios';
 import { toast } from 'sonner';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://studyhub-backend-rxk1.onrender.com/api';
+let rawApiUrl = import.meta.env.VITE_API_URL || 'https://studyhub-backend-rxk1.onrender.com/api';
+if (rawApiUrl && !rawApiUrl.endsWith('/api') && !rawApiUrl.endsWith('/api/')) {
+  rawApiUrl = rawApiUrl.replace(/\/$/, '') + '/api';
+}
+const API_URL = rawApiUrl;
 
 const api = axios.create({
   baseURL: API_URL,
