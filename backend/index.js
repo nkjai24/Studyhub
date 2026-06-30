@@ -26,30 +26,31 @@ const app = express();
 const server = http.createServer(app);
 
 // Build allowed origins list — production frontend + local dev
-const ALLOWED_ORIGINS = [
-  process.env.FRONTEND_URL,          // e.g. https://studyhubmeet.vercel.app
+const allowedOrigins = [
+  process.env.FRONTEND_URL,
   'http://localhost:8080',
-  'http://localhost:5173',
-  'http://localhost:3000',
-].filter(Boolean);
+  'http://localhost:5173'
+].filter(Boolean).map(url => url.replace(/\/$/, ''));
+
+const checkOrigin = (origin, callback) => {
+  if (!origin) return callback(null, true); // Allow server-to-server requests
+  const cleanedOrigin = origin.replace(/\/$/, '');
+  if (allowedOrigins.includes(cleanedOrigin)) {
+    return callback(null, true);
+  }
+  return callback(new Error(`CORS: origin ${origin} not allowed`));
+};
 
 const io = new Server(server, {
   cors: {
-    origin: (origin, callback) => {
-      // allow requests with no origin (curl, Postman, server-to-server)
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-      callback(new Error(`Socket CORS: origin ${origin} not allowed`));
-    },
+    origin: checkOrigin,
     methods: ['GET', 'POST', 'DELETE', 'PUT', 'PATCH'],
     credentials: true
   }
 });
 
 app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    callback(new Error(`HTTP CORS: origin ${origin} not allowed`));
-  },
+  origin: checkOrigin,
   credentials: true
 }));
 app.use(express.json());
