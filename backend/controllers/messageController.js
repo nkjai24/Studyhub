@@ -7,6 +7,9 @@ const { uploadToCloudinary } = require('../utils/cloudinary');
 exports.getRoomMessages = async (req, res) => {
   try {
     const { roomId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(roomId)) {
+      return res.status(200).json({ success: true, messages: [] });
+    }
     const messages = await Message.find({ roomId: roomId })
       .populate('senderId', 'displayName avatarUrl')
       .populate('replyTo')

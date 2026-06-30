@@ -222,9 +222,20 @@ exports.getMeetingAnalytics = async (req, res) => {
     const endedAt = meeting.updatedAt || new Date();
     const durationMinutes = Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / 60000));
 
-    // Message and File counts associated with this meeting code/room
-    const messagesCount = await Message.countDocuments({ roomId: code });
-    const filesCount = await Resource.countDocuments({ roomId: code });
+    // Message and File counts associated with this meeting
+    let messagesCount = 0;
+    if (meeting.roomId && mongoose.Types.ObjectId.isValid(meeting.roomId)) {
+      messagesCount = await Message.countDocuments({ roomId: meeting.roomId });
+    } else if (mongoose.Types.ObjectId.isValid(code)) {
+      messagesCount = await Message.countDocuments({ roomId: code });
+    }
+
+    const filesCount = await Resource.countDocuments({
+      $or: [
+        { roomId: code },
+        ...(meeting.roomId ? [{ roomId: String(meeting.roomId) }] : [])
+      ]
+    });
 
     res.status(200).json({
       success: true,
