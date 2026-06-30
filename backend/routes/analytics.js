@@ -89,6 +89,13 @@ router.get('/room/:roomId', auth, async (req, res) => {
   try {
     const { roomId } = req.params;
 
+    // Guard: reject non-ObjectId values before Mongoose tries to cast
+    if (!roomId.match(/^[a-f\d]{24}$/i)) {
+      return res.status(400).json({
+        message: `Invalid room ID format: "${roomId}". Room analytics require a MongoDB ObjectId, not a meeting code.`
+      });
+    }
+
     const room = await Room.findById(roomId).select('name members created_by createdAt');
     if (!room) return res.status(404).json({ message: 'Room not found' });
 

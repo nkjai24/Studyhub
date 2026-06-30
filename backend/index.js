@@ -1,5 +1,4 @@
 require('dotenv').config({ path: __dirname + '/.env' });
-console.log('ENV MONGODB_URI:', process.env.MONGODB_URI);
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -25,16 +24,32 @@ const { apiLimiter } = require('./middleware/rateLimiter');
 
 const app = express();
 const server = http.createServer(app);
+
+// Build allowed origins list — production frontend + local dev
+const ALLOWED_ORIGINS = [
+  process.env.FRONTEND_URL,          // e.g. https://studyhubmeet.vercel.app
+  'http://localhost:8080',
+  'http://localhost:5173',
+  'http://localhost:3000',
+].filter(Boolean);
+
 const io = new Server(server, {
   cors: {
-    origin: process.env.FRONTEND_URL || "http://localhost:8080",
-    methods: ["GET", "POST", "DELETE"],
+    origin: (origin, callback) => {
+      // allow requests with no origin (curl, Postman, server-to-server)
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+      callback(new Error(`Socket CORS: origin ${origin} not allowed`));
+    },
+    methods: ['GET', 'POST', 'DELETE', 'PUT', 'PATCH'],
     credentials: true
   }
 });
 
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    callback(new Error(`HTTP CORS: origin ${origin} not allowed`));
+  },
   credentials: true
 }));
 app.use(express.json());
