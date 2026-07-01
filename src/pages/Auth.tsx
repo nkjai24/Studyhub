@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '@/stores/useAuthStore';
 import api from '@/services/api';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,8 @@ import { Eye, EyeOff } from "lucide-react";
 
 
 export default function Auth() {
+  const [searchParams] = useSearchParams();
+  const redirectUrl = searchParams.get('redirect') || '/app';
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,7 +55,7 @@ export default function Auth() {
         const { data } = await api.post('/auth/login', { email, password });
         setAuth(data.user, data.token);
         toast.success("Welcome back!");
-        navigate('/app');
+        navigate(redirectUrl);
       } else {
         await api.post('/auth/signup', {
           displayName,

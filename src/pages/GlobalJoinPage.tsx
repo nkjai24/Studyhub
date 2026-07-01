@@ -6,14 +6,23 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { apiService } from '@/lib/api-service';
+import { useAuthStore } from '@/stores/useAuthStore';
 
 export default function GlobalJoinPage() {
   const { code: paramCode } = useParams();
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuthStore();
   
   const [meetingCode, setMeetingCode] = useState(paramCode || '');
   const [password, setPassword] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      const redirectPath = paramCode ? `/join/${paramCode.toUpperCase()}` : '/join';
+      navigate(`/auth?redirect=${encodeURIComponent(redirectPath)}`);
+    }
+  }, [isAuthenticated, paramCode, navigate]);
 
   useEffect(() => {
     if (paramCode) setMeetingCode(paramCode.toUpperCase());
