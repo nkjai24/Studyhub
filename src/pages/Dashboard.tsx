@@ -73,7 +73,7 @@ export default function Dashboard() {
   return (
     <div className="flex flex-col h-full bg-[#020617] text-white overflow-y-auto custom-scrollbar">
       {/* Hero Section */}
-      <div className="relative px-6 pt-8 pb-6 overflow-hidden flex-shrink-0">
+      <div className="relative px-6 pt-16 sm:pt-8 pb-6 overflow-hidden flex-shrink-0">
         <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-purple-500/5 pointer-events-none" />
         <div className="relative max-w-5xl mx-auto">
           {/* Greeting */}

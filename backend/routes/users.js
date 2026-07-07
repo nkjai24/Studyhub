@@ -128,8 +128,10 @@ const handleAvatarUpload = async (req, res) => {
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
       }
-      fs.writeFileSync(uploadPath, req.file.buffer);
-      const serverUrl = req.protocol + '://' + req.get('host');
+      let serverUrl = req.protocol + '://' + req.get('host');
+      if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
+        serverUrl = 'https://' + req.get('host');
+      }
       fileUrl = `${serverUrl}/uploads/${cleanFilename}`;
     }
 
@@ -187,8 +189,10 @@ const handleBannerUpload = async (req, res) => {
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
       }
-      fs.writeFileSync(uploadPath, req.file.buffer);
-      const serverUrl = req.protocol + '://' + req.get('host');
+      let serverUrl = req.protocol + '://' + req.get('host');
+      if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
+        serverUrl = 'https://' + req.get('host');
+      }
       fileUrl = `${serverUrl}/uploads/${cleanFilename}`;
     }
 

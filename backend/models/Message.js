@@ -1,4 +1,17 @@
-const mongoose = require('mongoose');
+const formatUrl = (url) => {
+  if (!url) return url;
+  const isProduction = process.env.NODE_ENV === 'production';
+  const backendUrl = 'https://studyhub-backend-rxk1.onrender.com';
+  
+  let formatted = url;
+  if (formatted.includes('localhost:5000')) {
+    formatted = formatted.replace(/https?:\/\/localhost:5000/g, backendUrl);
+  }
+  if (isProduction && formatted.startsWith('http://studyhub-backend-rxk1.onrender.com')) {
+    formatted = formatted.replace(/^http:\/\//i, 'https://');
+  }
+  return formatted;
+};
 
 const messageSchema = new mongoose.Schema({
   roomId: {
@@ -55,7 +68,7 @@ const messageSchema = new mongoose.Schema({
   }],
   attachments: [{
     name: String,
-    url: String,
+    url: { type: String, get: formatUrl },
     type: { type: String },
     size: Number
   }],
@@ -79,6 +92,9 @@ const messageSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   }
+}, {
+  toJSON: { getters: true },
+  toObject: { getters: true }
 });
 
 messageSchema.index({ content: 'text' });

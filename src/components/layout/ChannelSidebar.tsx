@@ -17,7 +17,8 @@ import {
   MessageCircle,
   Users,
   Calendar,
-  Layers
+  Layers,
+  X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -40,13 +41,22 @@ interface UserProfile {
   avatarUrl?: string | null;
 }
 
-export function ChannelSidebar() {
+interface ChannelSidebarProps {
+  onCloseMobile?: () => void;
+}
+
+export function ChannelSidebar({ onCloseMobile }: ChannelSidebarProps) {
   const { user, logout, token } = useAuthStore();
   const isAdmin = user?.role === 'admin' || user?.isAdmin;
   const profile = user;
   const { channelId, roomId, conversationId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const handleNavigate = (path: string) => {
+    navigate(path);
+    if (onCloseMobile) onCloseMobile();
+  };
 
   const [channels, setChannels] = useState<Channel[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -152,7 +162,7 @@ export function ChannelSidebar() {
     try {
       const { data } = await api.post('/messages/conversation', { recipientId: targetUserId });
       if (!data?.conversation?._id) { toast.error('Conversation error'); return; }
-      navigate(`/app/dm/${data.conversation._id}`);
+      handleNavigate(`/app/dm/${data.conversation._id}`);
     } catch (err: any) {
       toast.error('Failed to open conversation');
     }
@@ -169,6 +179,11 @@ export function ChannelSidebar() {
       <div className="h-12 px-4 flex items-center border-b border-border bg-[#020617]/20">
         <BookOpen className="w-5 h-5 text-primary mr-2" />
         <h1 className="font-display font-black text-foreground text-xs uppercase tracking-widest italic flex-1">StudyHub</h1>
+        {onCloseMobile && (
+          <button onClick={onCloseMobile} className="md:hidden text-muted-foreground hover:text-foreground p-1 mr-1 rounded-lg hover:bg-white/5" title="Close Menu">
+            <X className="w-4 h-4" />
+          </button>
+        )}
         <NotificationBell />
       </div>
 
@@ -204,7 +219,7 @@ export function ChannelSidebar() {
                     {chans.map(channel => (
                       <button
                         key={channel.id}
-                        onClick={() => navigate(`/app/channel/${channel.id}`)}
+                        onClick={() => handleNavigate(`/app/channel/${channel.id}`)}
                         className={cn(
                           'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors',
                           channelId === channel.id
@@ -226,7 +241,7 @@ export function ChannelSidebar() {
         {/* Study Rooms */}
         <div className="pt-2">
           <button
-            onClick={() => navigate('/app/study-rooms')}
+            onClick={() => handleNavigate('/app/study-rooms')}
             className={cn(
               'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors',
               location.pathname.startsWith('/app/study-rooms')
@@ -295,7 +310,7 @@ export function ChannelSidebar() {
         {/* Other Tools */}
         <div className="pt-4 border-t border-border mt-4">
           <button
-            onClick={() => navigate('/app/friends')}
+            onClick={() => handleNavigate('/app/friends')}
             className={cn(
               'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors',
               location.pathname.startsWith('/app/friends')
@@ -311,7 +326,7 @@ export function ChannelSidebar() {
           </button>
 
           <button
-            onClick={() => navigate('/app/planner')}
+            onClick={() => handleNavigate('/app/planner')}
             className={cn(
               'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors mt-1',
               location.pathname.startsWith('/app/planner')
@@ -324,7 +339,7 @@ export function ChannelSidebar() {
           </button>
 
           <button
-            onClick={() => navigate('/app/flashcards')}
+            onClick={() => handleNavigate('/app/flashcards')}
             className={cn(
               'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors mt-1',
               location.pathname.startsWith('/app/flashcards')
@@ -337,7 +352,7 @@ export function ChannelSidebar() {
           </button>
 
           <button
-            onClick={() => navigate('/app/exams')}
+            onClick={() => handleNavigate('/app/exams')}
             className={cn(
               'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors mt-1',
               location.pathname.startsWith('/app/exams')
@@ -350,7 +365,7 @@ export function ChannelSidebar() {
           </button>
 
           <button
-            onClick={() => navigate('/app/leaderboard')}
+            onClick={() => handleNavigate('/app/leaderboard')}
             className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors mt-1"
           >
             <BarChart3 className="w-4 h-4 text-primary" />
@@ -358,7 +373,7 @@ export function ChannelSidebar() {
           </button>
 
           <button
-            onClick={() => navigate('/app/analytics')}
+            onClick={() => handleNavigate('/app/analytics')}
             className={cn(
               'flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm transition-colors mt-1',
               location.pathname.startsWith('/app/analytics')
@@ -374,7 +389,7 @@ export function ChannelSidebar() {
         {/* Admin Dashboard */}
         {isAdmin && (
           <button
-            onClick={() => navigate('/app/admin')}
+            onClick={() => handleNavigate('/app/admin')}
             className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-sm text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors mt-4 border-t border-border pt-3"
           >
             <Settings className="w-4 h-4 text-muted-foreground" />
@@ -387,7 +402,7 @@ export function ChannelSidebar() {
         <div className="flex items-center gap-2">
           <div
             className="flex items-center gap-2 cursor-pointer hover:bg-white/5 p-1 rounded-lg transition-colors flex-1 min-w-0"
-            onClick={() => navigate('/app/profile')}
+            onClick={() => handleNavigate('/app/profile')}
           >
             <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xs font-black shrink-0">
               {user?.displayName?.charAt(0)?.toUpperCase() || '?'}

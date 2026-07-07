@@ -38,6 +38,10 @@ const checkOrigin = (origin, callback) => {
   if (allowedOrigins.includes(cleanedOrigin)) {
     return callback(null, true);
   }
+  // Allow all vercel deployment URLs and studyhub custom domains
+  if (cleanedOrigin.endsWith('.vercel.app') || cleanedOrigin.includes('studyhub')) {
+    return callback(null, true);
+  }
   return callback(new Error(`CORS: origin ${origin} not allowed`));
 };
 

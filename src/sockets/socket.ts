@@ -21,8 +21,9 @@ class SocketService {
     this.socket = io(SOCKET_URL, {
       auth: { token },
       reconnection: true,
-      reconnectionAttempts: 5,
+      reconnectionAttempts: 10,
       reconnectionDelay: 1000,
+      transports: ['websocket']
     });
 
     this.socket.on('connect', () => {

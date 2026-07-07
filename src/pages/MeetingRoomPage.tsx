@@ -54,8 +54,8 @@ export default function MeetingRoomPage() {
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
-  const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
-  const [remoteStreams] = useState<Map<string, MediaStream>>(new Map());
+  const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map());
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // AudioContext Audio Analyzer for speaking detection
@@ -100,6 +100,8 @@ export default function MeetingRoomPage() {
     return () => {
       localStreamRef.current?.getTracks().forEach(t => t.stop());
       if (audioCtxRef.current) audioCtxRef.current.close();
+      peersRef.current.forEach(pc => pc.close());
+      peersRef.current.clear();
       socket.emit('meeting:user-left', { meetingCode: code, userId });
     };
   }, [code, userId]);
@@ -141,8 +143,139 @@ export default function MeetingRoomPage() {
 
   // Socket event listeners
   useEffect(() => {
-    const handleParticipantsUpdated = (list: Participant[]) => {
+    const handleParticipantsUpdated = async (list: Participant[]) => {
       setParticipants(list);
+
+      // Create WebRTC connections for all participants
+      for (const p of list) {
+        if (p.userId === userId) continue;
+
+        if (!peersRef.current.has(p.userId)) {
+          const pc = new RTCPeerConnection({
+            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+          });
+
+          pc.onicecandidate = (event) => {
+            if (event.candidate) {
+              socket.emit('webrtc:signal', {
+                targetId: p.userId,
+                signal: { candidate: event.candidate },
+                callerId: userId,
+                meetingCode: code
+              });
+            }
+          };
+
+          pc.ontrack = (event) => {
+            console.log(`[WebRTC] Got stream track from ${p.userId}`);
+            setRemoteStreams(prev => {
+              const next = new Map(prev);
+              next.set(p.userId, event.streams[0]);
+              return next;
+            });
+          };
+
+          if (localStreamRef.current) {
+            localStreamRef.current.getTracks().forEach(track => {
+              pc.addTrack(track, localStreamRef.current!);
+            });
+          }
+
+          peersRef.current.set(p.userId, pc);
+
+          // Alphabetically greater user initiates offer
+          if (userId > p.userId) {
+            try {
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              socket.emit('webrtc:signal', {
+                targetId: p.userId,
+                signal: { sdp: offer },
+                callerId: userId,
+                meetingCode: code
+              });
+            } catch (err) {
+              console.error("Failed to create offer:", err);
+            }
+          }
+        }
+      }
+
+      // Cleanup left peers
+      const currentIds = new Set(list.map(p => p.userId));
+      peersRef.current.forEach((pc, id) => {
+        if (!currentIds.has(id)) {
+          pc.close();
+          peersRef.current.delete(id);
+          setRemoteStreams(prev => {
+            const next = new Map(prev);
+            next.delete(id);
+            return next;
+          });
+        }
+      });
+    };
+
+    const handleWebRTCSignal = async (data: { signal: any, callerId: string }) => {
+      const { signal, callerId } = data;
+      let pc = peersRef.current.get(callerId);
+
+      if (!pc) {
+        pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+        });
+
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            socket.emit('webrtc:signal', {
+              targetId: callerId,
+              signal: { candidate: event.candidate },
+              callerId: userId,
+              meetingCode: code
+            });
+          }
+        };
+
+        pc.ontrack = (event) => {
+          setRemoteStreams(prev => {
+            const next = new Map(prev);
+            next.set(callerId, event.streams[0]);
+            return next;
+          });
+        };
+
+        if (localStreamRef.current) {
+          localStreamRef.current.getTracks().forEach(track => {
+            pc.addTrack(track, localStreamRef.current!);
+          });
+        }
+
+        peersRef.current.set(callerId, pc);
+      }
+
+      try {
+        if (signal.sdp) {
+          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+          if (signal.sdp.type === 'offer') {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            socket.emit('webrtc:signal', {
+              targetId: callerId,
+              signal: { sdp: answer },
+              callerId: userId,
+              meetingCode: code
+            });
+          }
+        } else if (signal.candidate) {
+          await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        }
+      } catch (err) {
+        console.error("Signaling error:", err);
+      }
+    };
+
+    const handleReceiveChat = (msg: ChatMsg) => {
+      setChatMessages(prev => [...prev, msg]);
     };
 
     const handleApprovalRequest = (data: any) => {
@@ -159,6 +292,7 @@ export default function MeetingRoomPage() {
       }
       setIsMuted(true);
       toast.warning("Host has muted your microphone");
+      socket.emit('meeting:toggle-mute', { meetingCode: code, userId, isMuted: true });
     };
 
     const handleKicked = (data: any) => {
@@ -192,6 +326,8 @@ export default function MeetingRoomPage() {
     };
 
     socket.on('meeting:participants-updated', handleParticipantsUpdated);
+    socket.on('webrtc:signal', handleWebRTCSignal);
+    socket.on('meeting:receive-chat', handleReceiveChat);
     socket.on('meeting:approval-request', handleApprovalRequest);
     socket.on('meeting:force-muted', handleForceMuted);
     socket.on('meeting:kicked', handleKicked);
@@ -202,6 +338,8 @@ export default function MeetingRoomPage() {
 
     return () => {
       socket.off('meeting:participants-updated', handleParticipantsUpdated);
+      socket.off('webrtc:signal', handleWebRTCSignal);
+      socket.off('meeting:receive-chat', handleReceiveChat);
       socket.off('meeting:approval-request', handleApprovalRequest);
       socket.off('meeting:force-muted', handleForceMuted);
       socket.off('meeting:kicked', handleKicked);
@@ -214,6 +352,8 @@ export default function MeetingRoomPage() {
 
   const cleanupAndExit = () => {
     localStreamRef.current?.getTracks().forEach(t => t.stop());
+    peersRef.current.forEach(pc => pc.close());
+    peersRef.current.clear();
     navigate('/app/study-rooms');
   };
 
@@ -221,8 +361,10 @@ export default function MeetingRoomPage() {
     if (localStreamRef.current) {
       const track = localStreamRef.current.getAudioTracks()[0];
       if (track) {
-        track.enabled = isMuted;
-        setIsMuted(!isMuted);
+        const nextMuteState = !isMuted;
+        track.enabled = !nextMuteState;
+        setIsMuted(nextMuteState);
+        socket.emit('meeting:toggle-mute', { meetingCode: code, userId, isMuted: nextMuteState });
       }
     }
   };
@@ -231,8 +373,67 @@ export default function MeetingRoomPage() {
     if (localStreamRef.current) {
       const track = localStreamRef.current.getVideoTracks()[0];
       if (track) {
-        track.enabled = isCameraOff;
-        setIsCameraOff(!isCameraOff);
+        const nextCamState = !isCameraOff;
+        track.enabled = !nextCamState;
+        setIsCameraOff(nextCamState);
+        socket.emit('meeting:toggle-camera', { meetingCode: code, userId, isCameraOff: nextCamState });
+      }
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    if (isSharing) {
+      if (localStreamRef.current) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          const videoTrack = stream.getVideoTracks()[0];
+
+          const currentVideoTrack = localStreamRef.current.getVideoTracks()[0];
+          if (currentVideoTrack) currentVideoTrack.stop();
+
+          localStreamRef.current.removeTrack(currentVideoTrack!);
+          localStreamRef.current.addTrack(videoTrack);
+
+          if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+
+          peersRef.current.forEach(pc => {
+            const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+            if (sender) sender.replaceTrack(videoTrack);
+          });
+        } catch (err) {
+          console.error("Failed to restore webcam stream:", err);
+        }
+      }
+      setIsSharing(false);
+      socket.emit('meeting:toggle-share', { meetingCode: code, userId, isSharing: false });
+    } else {
+      try {
+        const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const screenTrack = screenStream.getVideoTracks()[0];
+
+        screenTrack.onended = () => {
+          toggleScreenShare();
+        };
+
+        const currentVideoTrack = localStreamRef.current?.getVideoTracks()[0];
+        if (currentVideoTrack) currentVideoTrack.stop();
+
+        if (localStreamRef.current) {
+          localStreamRef.current.removeTrack(currentVideoTrack!);
+          localStreamRef.current.addTrack(screenTrack);
+        }
+
+        if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+
+        peersRef.current.forEach(pc => {
+          const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) sender.replaceTrack(screenTrack);
+        });
+
+        setIsSharing(true);
+        socket.emit('meeting:toggle-share', { meetingCode: code, userId, isSharing: true });
+      } catch (err) {
+        toast.error("Failed to share screen");
       }
     }
   };
@@ -280,7 +481,15 @@ export default function MeetingRoomPage() {
 
   const remoteParticipants = participants.filter(p => p.userId !== userId);
   const totalParticipants = 1 + remoteParticipants.length;
-  const gridCols = totalParticipants <= 1 ? 'grid-cols-1' : totalParticipants <= 2 ? 'grid-cols-2' : totalParticipants <= 4 ? 'grid-cols-2' : 'grid-cols-3';
+  
+  // Responsive mobile-first grid columns configuration
+  const gridCols = totalParticipants <= 1 
+    ? 'grid-cols-1' 
+    : totalParticipants <= 2 
+      ? 'grid-cols-1 sm:grid-cols-2' 
+      : totalParticipants <= 4 
+        ? 'grid-cols-2' 
+        : 'grid-cols-2 md:grid-cols-3';
 
   return (
     <div className="h-screen w-full bg-[#020617] text-white flex flex-col overflow-hidden relative">
@@ -357,11 +566,16 @@ export default function MeetingRoomPage() {
             })}
           </div>
         </div>
-
-        {/* Participant & Control Panel */}
+              {/* Participant & Control Panel */}
         <AnimatePresence>
           {showPanel && (
-            <motion.div initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} className="overflow-hidden border-l border-white/5 flex-shrink-0">
+            <motion.div 
+              initial={{ x: '100%' }} 
+              animate={{ x: 0 }} 
+              exit={{ x: '100%' }} 
+              transition={{ type: 'tween', duration: 0.2 }}
+              className="fixed md:relative inset-y-0 right-0 z-50 md:z-auto w-full max-w-xs md:w-80 h-full border-l border-white/5 bg-[#020617] flex flex-col flex-shrink-0 shadow-2xl"
+            >
               <MeetingControlPanel
                 isHost={isHost}
                 participants={participants}
@@ -381,6 +595,10 @@ export default function MeetingRoomPage() {
                 onToggleFeature={(feat, en) => socket.emit('meeting:toggle-feature', { meetingCode: code, feature: feat, enabled: en })}
                 onEndMeeting={() => setShowEndConfirm(true)}
               />
+              {/* Mobile Close Button */}
+              <Button variant="ghost" size="icon" className="absolute top-4 right-4 md:hidden w-7 h-7" onClick={() => setShowPanel(false)} title="Close Panel">
+                <X className="w-4 h-4 text-slate-400" />
+              </Button>
             </motion.div>
           )}
         </AnimatePresence>
@@ -388,7 +606,13 @@ export default function MeetingRoomPage() {
         {/* Meeting Chat Drawer */}
         <AnimatePresence>
           {showChat && (
-            <motion.div initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} className="border-l border-white/5 flex flex-col bg-[#020617]/80 backdrop-blur-xl overflow-hidden flex-shrink-0">
+            <motion.div 
+              initial={{ x: '100%' }} 
+              animate={{ x: 0 }} 
+              exit={{ x: '100%' }} 
+              transition={{ type: 'tween', duration: 0.2 }}
+              className="fixed md:relative inset-y-0 right-0 z-50 md:z-auto w-full max-w-xs md:w-80 h-full border-l border-white/5 bg-[#020617] flex flex-col flex-shrink-0 shadow-2xl overflow-hidden"
+            >
               <div className="p-4 border-b border-white/5 flex items-center justify-between">
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Meeting Chat</span>
                 <Button variant="ghost" size="icon" className="w-7 h-7" onClick={() => setShowChat(false)}><X className="w-3.5 h-3.5" /></Button>
@@ -423,17 +647,17 @@ export default function MeetingRoomPage() {
       </div>
 
       {/* Bottom Control Bar */}
-      <div className="h-24 flex items-center justify-center gap-3 border-t border-white/5 bg-black/30 backdrop-blur-xl flex-shrink-0 px-6">
+      <div className="h-24 flex items-center justify-center gap-1.5 sm:gap-3 border-t border-white/5 bg-black/30 backdrop-blur-xl flex-shrink-0 px-3 sm:px-6">
         <ControlBtn icon={isMuted ? MicOff : Mic} label={isMuted ? 'Unmute' : 'Mute'} onClick={toggleMic} active={isMuted} activeClass="bg-red-500/20 text-red-400 border-red-500/30" />
         <ControlBtn icon={isCameraOff ? CameraOff : Camera} label={isCameraOff ? 'Start Cam' : 'Stop Cam'} onClick={toggleCamera} active={isCameraOff} activeClass="bg-red-500/20 text-red-400 border-red-500/30" />
-        <ControlBtn icon={isSharing ? MonitorOff : Monitor} label={isSharing ? 'Stop Share' : 'Share Screen'} onClick={() => setIsSharing(!isSharing)} active={isSharing} activeClass="bg-primary/20 text-primary border-primary/30" />
+        <ControlBtn icon={isSharing ? MonitorOff : Monitor} label={isSharing ? 'Stop Share' : 'Share Screen'} onClick={toggleScreenShare} active={isSharing} activeClass="bg-primary/20 text-primary border-primary/30" />
         <ControlBtn icon={Hand} label={isHandRaised ? 'Lower Hand' : 'Raise Hand'} onClick={raiseHand} active={isHandRaised} activeClass="bg-amber-500/20 text-amber-400 border-amber-500/30" />
-        <div className="w-px h-10 bg-white/10 mx-1" />
+        <div className="w-px h-10 bg-white/10 mx-0.5 sm:mx-1" />
         <Button
           onClick={leaveMeeting}
-          className="h-14 px-8 bg-red-500 hover:bg-red-600 text-white font-black uppercase tracking-widest text-xs rounded-2xl shadow-[0_8px_20px_-4px_rgba(239,68,68,0.5)] transition-all hover:scale-105 active:scale-95"
+          className="h-12 px-4 sm:h-14 sm:px-8 bg-red-500 hover:bg-red-600 text-white font-black uppercase tracking-widest text-[10px] sm:text-xs rounded-xl sm:rounded-2xl shadow-[0_8px_20px_-4px_rgba(239,68,68,0.5)] transition-all hover:scale-105 active:scale-95"
         >
-          <PhoneOff className="w-5 h-5 mr-2" /> Leave
+          <PhoneOff className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" /> Leave
         </Button>
       </div>
 
@@ -528,12 +752,13 @@ function ControlBtn({ icon: Icon, label, onClick, active, activeClass }: any) {
     <button
       onClick={onClick}
       className={cn(
-        "flex flex-col items-center gap-1.5 px-4 py-2 rounded-2xl border transition-all hover:scale-105 active:scale-95",
+        "flex flex-col items-center justify-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl border transition-all hover:scale-105 active:scale-95",
         active ? activeClass : "bg-white/5 border-white/10 text-white hover:bg-white/10"
       )}
+      title={label}
     >
-      <Icon className="w-5 h-5" />
-      <span className="text-[9px] font-black uppercase tracking-widest">{label}</span>
+      <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+      <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-widest hidden xs:block">{label}</span>
     </button>
   );
 }

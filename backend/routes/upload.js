@@ -72,7 +72,10 @@ router.post('/', (req, res, next) => {
         fs.writeFileSync(uploadPath, req.file.buffer);
         
         // Construct the server base URL
-        const serverUrl = req.protocol + '://' + req.get('host');
+        let serverUrl = req.protocol + '://' + req.get('host');
+        if (process.env.NODE_ENV === 'production' || req.headers['x-forwarded-proto'] === 'https') {
+          serverUrl = 'https://' + req.get('host');
+        }
         fileUrl = `${serverUrl}/uploads/${cleanFilename}`;
       }
 

@@ -1,6 +1,21 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
+const formatUrl = (url) => {
+  if (!url) return url;
+  const isProduction = process.env.NODE_ENV === 'production';
+  const backendUrl = 'https://studyhub-backend-rxk1.onrender.com';
+  
+  let formatted = url;
+  if (formatted.includes('localhost:5000')) {
+    formatted = formatted.replace(/https?:\/\/localhost:5000/g, backendUrl);
+  }
+  if (isProduction && formatted.startsWith('http://studyhub-backend-rxk1.onrender.com')) {
+    formatted = formatted.replace(/^http:\/\//i, 'https://');
+  }
+  return formatted;
+};
+
 const userSchema = new mongoose.Schema(
   {
     displayName: {
@@ -24,11 +39,13 @@ const userSchema = new mongoose.Schema(
     // Avatar & Banner URLs (kept as avatarUrl/bannerUrl for backward compat)
     avatarUrl: {
       type: String,
-      default: null
+      default: null,
+      get: formatUrl
     },
     bannerUrl: {
       type: String,
-      default: null
+      default: null,
+      get: formatUrl
     },
     bio: {
       type: String,
@@ -103,6 +120,8 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    toJSON: { getters: true },
+    toObject: { getters: true }
   }
 );
 

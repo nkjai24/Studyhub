@@ -376,6 +376,63 @@ module.exports = (io, socket) => {
     await handleUserLeft(meetingCode, userId);
   });
 
+  socket.on('meeting:send-chat', (data) => {
+    const { meetingCode, message } = data;
+    if (!meetingCode || !message) return;
+    const code = meetingCode.toUpperCase();
+    socket.to(`meeting-${code}`).emit('meeting:receive-chat', message);
+  });
+
+  socket.on('meeting:toggle-mute', (data) => {
+    const { meetingCode, userId, isMuted } = data;
+    const code = meetingCode.toUpperCase();
+    const participants = videoParticipants.get(code);
+    if (participants && participants.has(userId)) {
+      const p = participants.get(userId);
+      p.isMuted = isMuted;
+      participants.set(userId, p);
+      const list = Array.from(participants.entries()).map(([uId, i]) => ({ userId: uId, ...i }));
+      io.to(`meeting-${code}`).emit('meeting:participants-updated', list);
+    }
+  });
+
+  socket.on('meeting:toggle-camera', (data) => {
+    const { meetingCode, userId, isCameraOff } = data;
+    const code = meetingCode.toUpperCase();
+    const participants = videoParticipants.get(code);
+    if (participants && participants.has(userId)) {
+      const p = participants.get(userId);
+      p.isCameraOff = isCameraOff;
+      participants.set(userId, p);
+      const list = Array.from(participants.entries()).map(([uId, i]) => ({ userId: uId, ...i }));
+      io.to(`meeting-${code}`).emit('meeting:participants-updated', list);
+    }
+  });
+
+  socket.on('meeting:toggle-share', (data) => {
+    const { meetingCode, userId, isSharing } = data;
+    const code = meetingCode.toUpperCase();
+    const participants = videoParticipants.get(code);
+    if (participants && participants.has(userId)) {
+      const p = participants.get(userId);
+      p.isSharing = isSharing;
+      participants.set(userId, p);
+      const list = Array.from(participants.entries()).map(([uId, i]) => ({ userId: uId, ...i }));
+      io.to(`meeting-${code}`).emit('meeting:participants-updated', list);
+    }
+  });
+
+  socket.on('disconnect', async () => {
+    for (const [code, participants] of videoParticipants.entries()) {
+      for (const [userId, pData] of participants.entries()) {
+        if (pData.socketId === socket.id) {
+          console.log(`[Socket] Clean up disconnected user ${userId} from meeting ${code}`);
+          await handleUserLeft(code, userId);
+        }
+      }
+    }
+  });
+
   socket.on('meeting:lock', async ({ meetingCode, locked }) => {
     const code = meetingCode.toUpperCase();
     await Meeting.findOneAndUpdate({ meetingCode: code }, { status: locked ? 'locked' : 'active' });
